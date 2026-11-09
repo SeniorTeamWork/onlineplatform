@@ -126,6 +126,10 @@ export default function Layout() {
   canAdmin(user, page)
 );
  
+  if (admin && user.active === true && !user.deletedAt) {
+    adminLinks.push(["/admin/arizalar", ClipboardCheck, "Saytdan kelgan arizalar"]);
+  }
+
   const studentLinks = [
     ["/student", BookOpen, "Mening kurslarim"],
     ["/student/certificate", Award, "Sertifikatlar"],

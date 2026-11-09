@@ -17,6 +17,7 @@ import AdminSupport from "./pages/AdminSupport";
 import StudentDetail from "./pages/StudentDetail";
 import Finance from "./pages/Finance";
 import AdminStaff from "./pages/AdminStaff";
+import AdminArizalar from "./pages/AdminArizalar";
 
 import Statistics from "./components/Statistics";
 
@@ -58,6 +59,7 @@ export default function App() {
       </Route>
       <Route element={<Protected role="admin" />}>
         <Route path="/admin" element={<Layout />}>
+          <Route path="arizalar" element={<AdminArizalar />} />
           <Route
             index
             element={
