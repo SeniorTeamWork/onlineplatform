@@ -7,6 +7,12 @@ import {
   Upload,
   ArrowUp,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Monitor,
+  Sparkles,
+  PlayCircle,
 } from "lucide-react";
 
 import { useApp } from "../context/AppContext";
@@ -20,6 +26,7 @@ import CourseManager from "../components/CourseManager";
 import CourseDeletePanel from "../components/CourseDeletePanel";
 
 import "./Admin.css";
+import "./AdminLessonsCourses.css";
 
 const blank = () => ({
   id: uid(),
@@ -43,29 +50,54 @@ export default function AdminLessons() {
     saving,
   } = useApp();
 
+  const [selectedCourseId, setSelectedCourseId] = useState(null);
   const [draft, setDraft] = useState(null);
   const [file, setFile] = useState(null);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [materials, setMaterials] = useState([
-    null,
-    null,
-    null,
-  ]);
+  const [materials, setMaterials] = useState([null, null, null]);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState(0);
   const [deletingId, setDeletingId] = useState(null);
 
   const fileOwner = useRef(null);
   const deleting = useRef(false);
+  const saveLock = useRef(false);
+
+  const courses = data.courses || [];
+  const lessons = data.lessons || [];
+
+  const selectedCourse = courses.find(
+    (course) => course.id === selectedCourseId
+  );
+
+  const visibleLessons = selectedCourse
+    ? lessons.filter(
+        (lesson) => lesson.courseId === selectedCourse.id
+      )
+    : [];
+
+  const blocked = busy || saving || deletingId !== null;
+
+  function openCourse(courseId) {
+    if (blocked || deleting.current) return;
+    setSelectedCourseId(courseId);
+  }
+
+  function backToCourses() {
+    if (blocked || deleting.current) return;
+    setSelectedCourseId(null);
+  }
 
   function edit(lesson) {
-    if (busy || saving || deleting.current) return;
+    if (blocked || deleting.current) return;
 
     setDraft({
       ...structuredClone(lesson),
       fileId: lesson.fileId || "",
       video: lesson.video || "",
+      questions: structuredClone(lesson.questions || []),
+      materials: structuredClone(lesson.materials || []),
     });
 
     fileOwner.current = null;
@@ -74,6 +106,18 @@ export default function AdminLessons() {
     setMaterials([null, null, null]);
     setError("");
     setProgress(0);
+  }
+
+  function addLesson() {
+    edit({
+      ...blank(),
+      courseId: selectedCourse?.id || courses[0]?.id || "",
+    });
+  }
+
+  function closeEditor() {
+    if (busy || saveLock.current) return;
+    setDraft(null);
   }
 
   function field(key, value) {
@@ -95,18 +139,16 @@ export default function AdminLessons() {
   }
 
   function addQuestion() {
-    const newQuestion = {
-      id: uid(),
-      text: "",
-      options: ["", "", "", ""],
-      correct: 0,
-    };
-
     setDraft((previous) => ({
       ...previous,
       questions: [
         ...previous.questions,
-        newQuestion,
+        {
+          id: uid(),
+          text: "",
+          options: ["", "", "", ""],
+          correct: 0,
+        },
       ],
     }));
   }
@@ -126,19 +168,24 @@ export default function AdminLessons() {
   async function save(event) {
     event.preventDefault();
 
-    if (busy || saving || deleting.current) return;
+    if (
+      !draft ||
+      blocked ||
+      deleting.current ||
+      saveLock.current
+    ) {
+      return;
+    }
 
     setError("");
 
     if (file && fileOwner.current !== draft.id) {
-      setError(
-        "Ushbu dars uchun videoni qayta tanlang."
-      );
+      setError("Ushbu dars uchun videoni qayta tanlang.");
       return;
     }
 
     if (
-      !data.courses.some(
+      !courses.some(
         (course) => course.id === draft.courseId
       )
     ) {
@@ -190,14 +237,11 @@ export default function AdminLessons() {
           )
       )
     ) {
-      setError(
-        "Bo‘sh matn yoki javoblarni to‘ldiring."
-      );
+      setError("Bo‘sh matn yoki javoblarni to‘ldiring.");
       return;
     }
 
-    const selectedMaterials =
-      materials.filter(Boolean);
+    const selectedMaterials = materials.filter(Boolean);
 
     if (
       selectedMaterials.some(
@@ -213,6 +257,7 @@ export default function AdminLessons() {
       return;
     }
 
+    saveLock.current = true;
     setBusy(true);
     setProgress(0);
 
@@ -233,9 +278,7 @@ export default function AdminLessons() {
         next.video = "";
       }
 
-      next.materials = [
-        ...(draft.materials || []),
-      ];
+      next.materials = [...(draft.materials || [])];
 
       for (const material of selectedMaterials) {
         next.materials.push({
@@ -246,6 +289,16 @@ export default function AdminLessons() {
       }
 
       const saved = await update((state) => {
+        if (
+          !state.courses.some(
+            (course) => course.id === next.courseId
+          )
+        ) {
+          throw Error(
+            "Kurs mavjud emas. Sahifani yangilang."
+          );
+        }
+
         const duplicate = state.lessons.find(
           (lesson) =>
             lesson.id !== next.id &&
@@ -264,9 +317,7 @@ export default function AdminLessons() {
 
         if (duplicate) {
           throw Error(
-            "Bu video “" +
-              duplicate.title +
-              "” darsiga biriktirilgan. " +
+            `Bu video “${duplicate.title}” darsiga biriktirilgan. ` +
               "Ushbu dars uchun boshqa video tanlang " +
               "yoki videoni olib tashlang."
           );
@@ -284,24 +335,24 @@ export default function AdminLessons() {
       });
 
       if (saved) {
+        setSelectedCourseId(next.courseId);
         setDraft(null);
         notify("Dars saqlandi.");
       }
-    } catch (saveError) {
-      setError(
-        saveError.message || "Fayl saqlanmadi."
-      );
+    } catch (failure) {
+      setError(failure.message || "Dars saqlanmadi.");
     } finally {
+      saveLock.current = false;
       setBusy(false);
     }
   }
 
   async function remove(lesson) {
-    if (busy || saving || deleting.current) return;
+    if (blocked || deleting.current) return;
 
     const confirmed = window.confirm(
-      `“${lesson.title}” darsi va unga tegishli test natijalari, amaliy ishlar, ` +
-        "test sessiyalari va progress o‘chirilsinmi? " +
+      `“${lesson.title}” darsi va unga tegishli test natijalari, ` +
+        "amaliy ishlar, test sessiyalari va progress o‘chirilsinmi? " +
         "Bu amalni ortga qaytarib bo‘lmaydi."
     );
 
@@ -321,15 +372,11 @@ export default function AdminLessons() {
             (item) => item.id !== lesson.id
           );
 
-          state.attempts = (
-            state.attempts || []
-          ).filter(
+          state.attempts = (state.attempts || []).filter(
             (item) => item.lessonId !== lesson.id
           );
 
-          state.submissions = (
-            state.submissions || []
-          ).filter(
+          state.submissions = (state.submissions || []).filter(
             (item) => item.lessonId !== lesson.id
           );
 
@@ -348,10 +395,7 @@ export default function AdminLessons() {
               state.progress || {}
             )
           ) {
-            if (
-              item &&
-              typeof item === "object"
-            ) {
+            if (item && typeof item === "object") {
               delete item[lesson.id];
             }
           }
@@ -378,25 +422,44 @@ export default function AdminLessons() {
     }
   }
 
-  function move(index, direction) {
-    if (busy || saving || deleting.current) return;
+  function moveCourseLesson(lessonId, direction) {
+    if (
+      blocked ||
+      deleting.current ||
+      !selectedCourse
+    ) {
+      return;
+    }
+
+    const courseId = selectedCourse.id;
 
     update((state) => {
-      const nextIndex = index + direction;
+      const courseLessons = state.lessons.filter(
+        (lesson) => lesson.courseId === courseId
+      );
 
-      if (
-        nextIndex < 0 ||
-        nextIndex >= state.lessons.length
-      ) {
-        return;
-      }
+      const index = courseLessons.findIndex(
+        (lesson) => lesson.id === lessonId
+      );
+
+      const target = courseLessons[index + direction];
+
+      if (index < 0 || !target) return;
+
+      const firstIndex = state.lessons.findIndex(
+        (lesson) => lesson.id === lessonId
+      );
+
+      const secondIndex = state.lessons.findIndex(
+        (lesson) => lesson.id === target.id
+      );
 
       [
-        state.lessons[index],
-        state.lessons[nextIndex],
+        state.lessons[firstIndex],
+        state.lessons[secondIndex],
       ] = [
-        state.lessons[nextIndex],
-        state.lessons[index],
+        state.lessons[secondIndex],
+        state.lessons[firstIndex],
       ];
     });
   }
@@ -405,135 +468,290 @@ export default function AdminLessons() {
     <>
       <div className="page-heading">
         <div>
-          <h1>Darslar va testlar</h1>
+          <h1>Kurslar va darslar</h1>
           <p>
-            Video, amaliy vazifa va testlarni boshqaring.
+            Har bir kursning darslari, testlari va
+            materiallarini boshqaring.
           </p>
         </div>
 
         <div className="button-row">
           <CourseManager />
 
-          <button
-            type="button"
-            className="primary"
-            disabled={
-              busy || saving || deletingId !== null
-            }
-            onClick={() =>
-              edit({
-                ...blank(),
-                courseId: data.courses[0]?.id || "",
-              })
-            }
-          >
-            <Plus size={16} />
-            Yangi dars
-          </button>
+          {!selectedCourse && (
+            <button
+              type="button"
+              className="primary"
+              disabled={blocked || !courses.length}
+              onClick={addLesson}
+            >
+              <Plus size={17} />
+              Yangi dars
+            </button>
+          )}
         </div>
       </div>
 
-      <CourseDeletePanel
-        disabled={
-          busy ||
-          saving ||
-          deletingId !== null ||
-          Boolean(draft)
-        }
-      />
+      {!selectedCourse ? (
+        <section
+          className="academy-course-browser"
+          aria-label="Kurslar"
+        >
+          <div className="academy-course-intro">
+           
 
-      <div className="admin-lessons">
-        {data.lessons.map((lesson, index) => (
-          <article
-            className="panel admin-lesson"
-            key={lesson.id}
-          >
-            <span className="lesson-number">
-              {index + 1}
+            <span className="academy-course-total">
+              {courses.length} ta kurs
             </span>
+          </div>
 
-            <div className="grow">
-              <h3>{lesson.title}</h3>
+          <div className="academy-course-grid">
+            {courses.map((course, index) => {
+              const courseLessons = lessons.filter(
+                (lesson) => lesson.courseId === course.id
+              );
 
-              <small>
-                {
-                  data.courses.find(
-                    (course) =>
-                      course.id === lesson.courseId
-                  )?.title
-                }
-              </small>
+              const videos = courseLessons.filter(
+                (lesson) => lesson.fileId || lesson.video
+              ).length;
 
+              const questions = courseLessons.reduce(
+                (total, lesson) =>
+                  total + (lesson.questions?.length || 0),
+                0
+              );
+
+              const isAI = /\bai\b|sun.?iy/i.test(
+                course.title || ""
+              );
+
+              const Icon = isAI ? Sparkles : Monitor;
+
+              return (
+                <button
+                  key={course.id}
+                  type="button"
+                  className={
+                    "academy-course-card " +
+                    (
+                      isAI
+                        ? "academy-course-card--ai"
+                        : "academy-course-card--computer"
+                    )
+                  }
+                  disabled={blocked}
+                  onClick={() => openCourse(course.id)}
+                >
+                  <div className="academy-course-card-top">
+                    <span className="academy-course-icon">
+                      <Icon
+                        size={30}
+                        strokeWidth={1.7}
+                      />
+                    </span>
+
+                    <span className="academy-course-number">
+                      KURS {String(index + 1).padStart(2, "0")}
+                    </span>
+                  </div>
+
+                  <div className="academy-course-card-body">
+                    <h3>{course.title}</h3>
+
+                    <p>
+                      {course.description ||
+                        "Kursga tegishli videodarslar, testlar va amaliy topshiriqlar."}
+                    </p>
+                  </div>
+
+                  <div className="academy-course-metrics">
+                    <span>
+                      <BookOpen size={16} />
+                      {courseLessons.length} ta dars
+                    </span>
+
+                    <span>
+                      <PlayCircle size={16} />
+                      {videos} ta video
+                    </span>
+
+                    <span>{questions} ta savol</span>
+                  </div>
+
+                  <div className="academy-course-card-footer">
+                    <span>Darslarni ko‘rish</span>
+
+                    <span className="academy-course-open-icon">
+                      <ArrowRight size={20} />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {!courses.length && (
+            <div className="academy-course-empty">
+              <BookOpen size={32} />
+              <h3>Hozircha kurs yo‘q</h3>
               <p>
-                {lesson.duration} daqiqa
-                {" · "}
-                {lesson.questions.length} ta savol
-                {" · "}
-                {lesson.fileId || lesson.video
-                  ? "Video bor"
-                  : "Video yo‘q"}
+                Yuqoridagi kurs qo‘shish tugmasidan
+                foydalaning.
               </p>
             </div>
+          )}
+        </section>
+      ) : (
+        <section
+          className="academy-course-detail"
+          aria-label={selectedCourse.title + " darslari"}
+        >
+          <button
+            type="button"
+            className="academy-course-back"
+            disabled={blocked}
+            onClick={backToCourses}
+          >
+            <ArrowLeft size={18} />
+            Barcha kurslar
+          </button>
 
-            <div className="actions">
-              <button
-                type="button"
-                aria-label="Yuqoriga"
-                disabled={
-                  busy ||
-                  saving ||
-                  deletingId !== null ||
-                  index === 0
-                }
-                onClick={() => move(index, -1)}
-              >
-                <ArrowUp size={15} />
-              </button>
+          <div className="academy-course-detail-heading">
+            <div className="academy-course-detail-title">
+              <span className="academy-course-detail-icon">
+                <BookOpen size={26} />
+              </span>
 
-              <button
-                type="button"
-                aria-label="Pastga"
-                disabled={
-                  busy ||
-                  saving ||
-                  deletingId !== null ||
-                  index === data.lessons.length - 1
-                }
-                onClick={() => move(index, 1)}
-              >
-                <ArrowDown size={15} />
-              </button>
+              <div>
+                <span className="academy-course-eyebrow">
+                  KURS DARSLARI
+                </span>
 
-              <button
-                type="button"
-                aria-label="Tahrirlash"
-                disabled={
-                  busy ||
-                  saving ||
-                  deletingId !== null
-                }
-                onClick={() => edit(lesson)}
-              >
-                <Pencil size={15} />
-              </button>
-
-              <button
-                type="button"
-                aria-label="O‘chirish"
-                className="danger"
-                disabled={
-                  busy ||
-                  saving ||
-                  deletingId !== null
-                }
-                onClick={() => remove(lesson)}
-              >
-                <Trash2 size={15} />
-              </button>
+                <h2>{selectedCourse.title}</h2>
+                <p>{visibleLessons.length} ta dars</p>
+              </div>
             </div>
-          </article>
-        ))}
-      </div>
+
+            <button
+              type="button"
+              className="primary"
+              disabled={blocked}
+              onClick={addLesson}
+            >
+              <Plus size={17} />
+              Dars qo‘shish
+            </button>
+          </div>
+
+          <div className="academy-course-lesson-list">
+            {visibleLessons.map((lesson, index) => (
+              <article
+                className="academy-course-lesson"
+                key={lesson.id}
+              >
+                <span className="academy-course-lesson-number">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+
+                <div className="academy-course-lesson-info">
+                  <h3>{lesson.title}</h3>
+
+                  <div className="academy-course-lesson-meta">
+                    <span>{lesson.duration} daqiqa</span>
+
+                    <span>
+                      {lesson.questions?.length || 0} ta savol
+                    </span>
+
+                    <span
+                      className={
+                        lesson.fileId || lesson.video
+                          ? "academy-course-video-ready"
+                          : ""
+                      }
+                    >
+                      <PlayCircle size={14} />
+
+                      {lesson.fileId || lesson.video
+                        ? "Video mavjud"
+                        : "Video yuklanmagan"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="academy-course-lesson-actions">
+                  <button
+                    type="button"
+                    aria-label="Darsni yuqoriga ko‘chirish"
+                    title="Yuqoriga"
+                    disabled={blocked || index === 0}
+                    onClick={() =>
+                      moveCourseLesson(lesson.id, -1)
+                    }
+                  >
+                    <ArrowUp size={17} />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Darsni pastga ko‘chirish"
+                    title="Pastga"
+                    disabled={
+                      blocked ||
+                      index === visibleLessons.length - 1
+                    }
+                    onClick={() =>
+                      moveCourseLesson(lesson.id, 1)
+                    }
+                  >
+                    <ArrowDown size={17} />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Darsni tahrirlash"
+                    title="Tahrirlash"
+                    disabled={blocked}
+                    onClick={() => edit(lesson)}
+                  >
+                    <Pencil size={17} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="academy-course-lesson-delete"
+                    aria-label="Darsni o‘chirish"
+                    title="O‘chirish"
+                    disabled={blocked}
+                    onClick={() => remove(lesson)}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          {!visibleLessons.length && (
+            <div className="academy-course-empty">
+              <BookOpen size={34} />
+              <h3>Bu kursga hali dars qo‘shilmagan</h3>
+              <p>
+                “Dars qo‘shish” tugmasi orqali birinchi
+                darsni yarating.
+              </p>
+            </div>
+          )}
+
+          <div style={{ marginTop: 24 }}>
+            <CourseDeletePanel
+              key={selectedCourse.id}
+              courseId={selectedCourse.id}
+              disabled={blocked || Boolean(draft)}
+            />
+          </div>
+        </section>
+      )}
 
       {draft && (
         <div className="modal-backdrop">
@@ -547,7 +765,7 @@ export default function AdminLessons() {
               type="button"
               disabled={busy}
               className="ghost lesson-close-fixed"
-              onClick={() => setDraft(null)}
+              onClick={closeEditor}
               aria-label="Yopish"
             >
               ×
@@ -562,19 +780,20 @@ export default function AdminLessons() {
 
                   <select
                     required
-                    disabled={data.lessons.some(
-                      (lesson) => lesson.id === draft.id
-                    )}
+                    disabled={
+                      busy ||
+                      lessons.some(
+                        (lesson) => lesson.id === draft.id
+                      )
+                    }
                     value={draft.courseId || ""}
                     onChange={(event) =>
                       field("courseId", event.target.value)
                     }
                   >
-                    <option value="">
-                      Kursni tanlang
-                    </option>
+                    <option value="">Kursni tanlang</option>
 
-                    {data.courses.map((course) => (
+                    {courses.map((course) => (
                       <option
                         key={course.id}
                         value={course.id}
@@ -591,6 +810,7 @@ export default function AdminLessons() {
                   <input
                     required
                     maxLength={150}
+                    disabled={busy}
                     value={draft.title}
                     onChange={(event) =>
                       field("title", event.target.value)
@@ -603,12 +823,10 @@ export default function AdminLessons() {
 
                   <input
                     required
+                    disabled={busy}
                     value={draft.description}
                     onChange={(event) =>
-                      field(
-                        "description",
-                        event.target.value
-                      )
+                      field("description", event.target.value)
                     }
                   />
                 </label>
@@ -622,12 +840,10 @@ export default function AdminLessons() {
                       min="1"
                       max="600"
                       required
+                      disabled={busy}
                       value={draft.duration}
                       onChange={(event) =>
-                        field(
-                          "duration",
-                          event.target.value
-                        )
+                        field("duration", event.target.value)
                       }
                     />
                   </label>
@@ -636,6 +852,7 @@ export default function AdminLessons() {
                     Holati
 
                     <select
+                      disabled={busy}
                       value={String(draft.published)}
                       onChange={(event) =>
                         field(
@@ -644,12 +861,8 @@ export default function AdminLessons() {
                         )
                       }
                     >
-                      <option value="false">
-                        Nofaol
-                      </option>
-                      <option value="true">
-                        Faol
-                      </option>
+                      <option value="false">Nofaol</option>
+                      <option value="true">Faol</option>
                     </select>
                   </label>
                 </div>
@@ -704,7 +917,6 @@ export default function AdminLessons() {
 
                       setFile(null);
                       fileOwner.current = null;
-
                       setFileInputKey(
                         (previous) => previous + 1
                       );
@@ -728,6 +940,7 @@ export default function AdminLessons() {
 
                   <textarea
                     required
+                    disabled={busy}
                     value={draft.task}
                     onChange={(event) =>
                       field("task", event.target.value)
@@ -756,6 +969,7 @@ export default function AdminLessons() {
                         id={`lesson-material-${index}`}
                         type="file"
                         accept=".pdf,.xls,.xlsx"
+                        disabled={busy}
                         onChange={(event) => {
                           const selectedFile =
                             event.target.files?.[0] || null;
@@ -785,13 +999,13 @@ export default function AdminLessons() {
                           <button
                             type="button"
                             className="secondary"
+                            disabled={busy}
                             onClick={() =>
                               setMaterials((previous) =>
-                                previous.map(
-                                  (item, itemIndex) =>
-                                    itemIndex === index
-                                      ? null
-                                      : item
+                                previous.map((item, itemIndex) =>
+                                  itemIndex === index
+                                    ? null
+                                    : item
                                 )
                               )
                             }
@@ -814,6 +1028,7 @@ export default function AdminLessons() {
                     <button
                       type="button"
                       className="secondary"
+                      disabled={busy}
                       onClick={() =>
                         field(
                           "materials",
@@ -834,6 +1049,7 @@ export default function AdminLessons() {
                 <button
                   type="button"
                   className="secondary lesson-question-fixed"
+                  disabled={busy}
                   onClick={addQuestion}
                 >
                   + Savol
@@ -845,13 +1061,12 @@ export default function AdminLessons() {
                     key={item.id}
                   >
                     <div className="row">
-                      <strong>
-                        {index + 1}-savol
-                      </strong>
+                      <strong>{index + 1}-savol</strong>
 
                       <button
                         type="button"
                         className="text-btn"
+                        disabled={busy}
                         onClick={() =>
                           field(
                             "questions",
@@ -870,6 +1085,7 @@ export default function AdminLessons() {
 
                       <input
                         required
+                        disabled={busy}
                         value={item.text}
                         onChange={(event) =>
                           question(
@@ -892,6 +1108,7 @@ export default function AdminLessons() {
                           }
                           type="radio"
                           name={"correct-" + item.id}
+                          disabled={busy}
                           checked={item.correct === optionIndex}
                           onChange={() =>
                             question(
@@ -903,10 +1120,9 @@ export default function AdminLessons() {
                         />
 
                         <input
-                          aria-label={
-                            optionIndex + 1 + "-javob"
-                          }
+                          aria-label={optionIndex + 1 + "-javob"}
                           required
+                          disabled={busy}
                           placeholder={
                             optionIndex + 1 + "-variant"
                           }
@@ -915,11 +1131,10 @@ export default function AdminLessons() {
                             question(
                               item.id,
                               "options",
-                              item.options.map(
-                                (value, answerIndex) =>
-                                  answerIndex === optionIndex
-                                    ? event.target.value
-                                    : value
+                              item.options.map((value, answerIndex) =>
+                                answerIndex === optionIndex
+                                  ? event.target.value
+                                  : value
                               )
                             )
                           }

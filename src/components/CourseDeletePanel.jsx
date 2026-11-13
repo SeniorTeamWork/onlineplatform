@@ -110,7 +110,10 @@ function SlideToDelete({ disabled, onConfirm }) {
     } else if (event.key === "Escape") {
       event.preventDefault();
       reset();
-    } else if (event.key === "Enter" && value.current >= 0.99) {
+    } else if (
+      event.key === "Enter" &&
+      value.current >= 0.99
+    ) {
       event.preventDefault();
       reset();
       onConfirm();
@@ -128,7 +131,10 @@ function SlideToDelete({ disabled, onConfirm }) {
     >
       <div className="course-delete-slider-fill" />
 
-      <span className="course-delete-slider-label" aria-live="polite">
+      <span
+        className="course-delete-slider-label"
+        aria-live="polite"
+      >
         {disabled
           ? "O‘chirilmoqda…"
           : position >= 0.99
@@ -171,7 +177,10 @@ function SlideToDelete({ disabled, onConfirm }) {
   );
 }
 
-export default function CourseDeletePanel({ disabled = false }) {
+export default function CourseDeletePanel({
+  disabled = false,
+  courseId = null,
+}) {
   const {
     data,
     user,
@@ -245,36 +254,40 @@ export default function CourseDeletePanel({ disabled = false }) {
   return (
     <>
       <section className="course-delete-list">
-        {data.courses.map((course) => {
-          const count = data.lessons.filter(
-            (lesson) => lesson.courseId === course.id
-          ).length;
+        {data.courses
+          .filter(
+            (course) => !courseId || course.id === courseId
+          )
+          .map((course) => {
+            const count = data.lessons.filter(
+              (lesson) => lesson.courseId === course.id
+            ).length;
 
-          return (
-            <article
-              className="course-delete-card"
-              key={course.id}
-            >
-              <div className="course-delete-card-info">
-                <h3>{course.title}</h3>
-                <p>{count} ta dars</p>
-              </div>
-
-              <button
-                type="button"
-                className="course-delete-trigger"
-                disabled={blocked}
-                onClick={() => {
-                  setSelected(course);
-                  setError("");
-                }}
+            return (
+              <article
+                className="course-delete-card"
+                key={course.id}
               >
-                <Trash2 size={17} />
-                O‘chirish
-              </button>
-            </article>
-          );
-        })}
+                <div className="course-delete-card-info">
+                  <h3>{course.title}</h3>
+                  <p>{count} ta dars</p>
+                </div>
+
+                <button
+                  type="button"
+                  className="course-delete-trigger"
+                  disabled={blocked}
+                  onClick={() => {
+                    setSelected(course);
+                    setError("");
+                  }}
+                >
+                  <Trash2 size={17} />
+                  O‘chirish
+                </button>
+              </article>
+            );
+          })}
       </section>
 
       {selected && (
@@ -282,7 +295,10 @@ export default function CourseDeletePanel({ disabled = false }) {
           title="Kursni o‘chirish"
           onClose={close}
         >
-          <div className="course-delete-content" aria-busy={busy}>
+          <div
+            className="course-delete-content"
+            aria-busy={busy}
+          >
             <div className="course-delete-icon">
               <Trash2 size={28} />
             </div>
@@ -290,7 +306,8 @@ export default function CourseDeletePanel({ disabled = false }) {
             <h3>{selected.title}</h3>
 
             <p>
-              Ushbu kurs va ichidagi <strong>{lessonCount} ta dars</strong>,
+              Ushbu kurs va ichidagi{" "}
+              <strong>{lessonCount} ta dars</strong>,
               ularga tegishli test natijalari, amaliy ishlar
               va o‘qish jarayoni o‘chiriladi.
             </p>
@@ -300,7 +317,10 @@ export default function CourseDeletePanel({ disabled = false }) {
             </p>
 
             {error && (
-              <p className="course-delete-error" role="alert">
+              <p
+                className="course-delete-error"
+                role="alert"
+              >
                 {error}
               </p>
             )}
