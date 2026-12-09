@@ -706,21 +706,12 @@ function LessonContent({ id }) {
                             ) === optionIndex
                           }
                           onChange={() => {
+                            // Javoblar brauzerda saqlanadi va
+                            // "Testni topshirish" bosilganda bir marta yuboriladi.
                             setTestAnswers((previous) => ({
                               ...previous,
                               [question.id]: optionIndex,
                             }));
-
-                            update((draft) => {
-                              if (
-                                draft.testSessions[key]?.id ===
-                                session.id
-                              ) {
-                                draft.testSessions[key].answers[
-                                  question.id
-                                ] = optionIndex;
-                              }
-                            });
                           }}
                         />
 
