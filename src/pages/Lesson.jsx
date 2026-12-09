@@ -20,7 +20,10 @@ import { firstTrialLesson } from "../services/trialNotifications";
 
 import "./Lesson.css";
 
-function Player({ lesson, onEnd, onStart, watermark }) {
+// Video shuncha soniya ko‘rilsa, dars ko‘rilgan hisoblanadi.
+const WATCH_SECONDS = 3;
+
+function Player({ lesson, onEnd, onStart, onWatch, watermark }) {
   const fileId = String(lesson.fileId || "").trim();
   const videoUrl = String(lesson.video || "").trim();
 
@@ -253,6 +256,10 @@ function Player({ lesson, onEnd, onStart, watermark }) {
           if (seconds >= 1) {
             onStart?.();
           }
+
+          if (seconds >= WATCH_SECONDS) {
+            onWatch?.();
+          }
         }}
         onEnded={onEnd}
         onError={videoError}
@@ -285,6 +292,7 @@ function LessonContent({ id }) {
 
   const submitting = useRef(false);
   const watching = useRef(false);
+  const watchRetryAt = useRef(0);
 
   const startingVideo = useRef({
     busy: false,
@@ -450,6 +458,7 @@ function LessonContent({ id }) {
   async function watched() {
     if (
       watching.current ||
+      Date.now() < watchRetryAt.current ||
       data.progress[user.id]?.[id]?.watched
     ) {
       return;
@@ -473,6 +482,7 @@ function LessonContent({ id }) {
         });
       }
     } catch (error) {
+      watchRetryAt.current = Date.now() + 10000;
       notify(error.message);
     } finally {
       watching.current = false;
@@ -563,6 +573,7 @@ function LessonContent({ id }) {
               user.name + " · " + (user.username || user.id)
             }
             onStart={startedTrialVideo}
+            onWatch={watched}
             onEnd={watched}
           />
 
@@ -570,7 +581,7 @@ function LessonContent({ id }) {
             <p>
               {data.progress[user.id]?.[id]?.watched
                 ? "✓ Video yakunlangan"
-                : "Video oxirigacha ko‘rilgach holat saqlanadi."}
+                : "Video boshlangach holat saqlanadi."}
             </p>
           )}
         </div>
